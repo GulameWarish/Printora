@@ -1,0 +1,15 @@
+{
+  "name": "cyberprint-autoqr-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cyber Café QR Document Upload & Automatic Printing Management System",
+  "scripts": {
+    "dev": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "dev:agent": "npm run dev --prefix print-agent",
+    "build:client": "npm run build --prefix client",
+    "build:server": "npm run build --prefix server",
+    "build": "npm run build:client && npm run build:server",
+    "start": "npm start --prefix server"
+  }
+}
