@@ -1,16 +1,14 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { Lock, User, Shield, Printer, ArrowRight } from 'lucide-react';
-import { useTranslation } from '../i18n';
+import { Lock, User, Printer, ArrowRight } from 'lucide-react';
 
 interface AdminLoginProps {
   onLoginSuccess: (token: string, user: any) => void;
 }
 
 export const AdminLogin: React.FC<AdminLoginProps> = ({ onLoginSuccess }) => {
-  const { t } = useTranslation();
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,45 +39,52 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onLoginSuccess }) => {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-medium">
+          <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-medium">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Username</label>
+            <label htmlFor="admin-username" className="block text-xs font-bold text-slate-700 mb-1">Username</label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
+                id="admin-username"
+                name="username"
                 type="text"
+                autoComplete="username"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                disabled={loading}
                 className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:border-brand-500 focus:outline-hidden font-medium"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Password</label>
+            <label htmlFor="admin-password" className="block text-xs font-bold text-slate-700 mb-1">Password</label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
+                id="admin-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
                 className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:border-brand-500 focus:outline-hidden font-medium"
               />
             </div>
-            <p className="text-[10px] text-slate-400 mt-1">Default demo: admin / admin123</p>
           </div>
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl shadow-md shadow-brand-600/20 flex items-center justify-center gap-1.5 transition-all"
+            disabled={loading || !username.trim() || !password}
+            className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl shadow-md shadow-brand-600/20 flex items-center justify-center gap-1.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <span>{loading ? 'Authenticating...' : 'Sign In to Counter Portal'}</span>
             <ArrowRight className="w-4 h-4" />

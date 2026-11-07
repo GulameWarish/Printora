@@ -1,0 +1,9 @@
+# Environment secrets and local/runtime data
+.env
+.env.*
+!.env.example
+data/
+uploads/
+cash_receipts/
+dist/
+node_modules/

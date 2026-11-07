@@ -160,16 +160,25 @@ export function initDatabase() {
 
   db.exec(schema);
 
-  // Seed default admin user if not exists
-  const userCheck = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
+  // Seed the initial admin only when the database has no users.
+  const userCheck = db.prepare('SELECT id FROM users WHERE username = ?').get(process.env.ADMIN_USERNAME || 'admin');
   if (!userCheck) {
-    const salt = bcrypt.genSaltSync(10);
-    const hash = bcrypt.hashSync('admin123', salt);
+    const adminUsername = process.env.ADMIN_USERNAME || 'admin';
+    const adminPassword = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'admin123');
+    if (!adminPassword) {
+      throw new Error('Set ADMIN_PASSWORD in the server environment before initializing a production database.');
+    }
+    if (process.env.NODE_ENV === 'production' && adminPassword.length < 12) {
+      throw new Error('ADMIN_PASSWORD must be at least 12 characters in production.');
+    }
+
+    const salt = bcrypt.genSaltSync(12);
+    const hash = bcrypt.hashSync(adminPassword, salt);
     db.prepare(`
       INSERT INTO users (id, username, password_hash, full_name, role, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run('usr_admin_01', 'admin', hash, 'Shop Owner / Admin', 'admin', new Date().toISOString());
-    console.log('[DB] Default admin created: username=admin, password=admin123');
+    `).run('usr_admin_01', adminUsername, hash, 'Shop Owner / Admin', 'admin', new Date().toISOString());
+    console.log(`[DB] Initial admin created for username=${adminUsername}`);
   }
 
   // Seed default shop if not exists

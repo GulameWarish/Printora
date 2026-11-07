@@ -11,6 +11,7 @@ import rateLimit from 'express-rate-limit';
 import { initDatabase, db } from './db/index.js';
 import { setSocketIOInstance, triggerPaidPrintJob } from './services/printQueue.js';
 import { startRetentionCron } from './services/fileRetention.js';
+import { assertAuthConfig } from './middleware/auth.js';
 
 import { authRouter } from './routes/auth.js';
 import { uploadRouter } from './routes/upload.js';
@@ -20,6 +21,7 @@ import { agentRouter } from './routes/agent.js';
 import { printersRouter } from './routes/printers.js';
 
 dotenv.config();
+assertAuthConfig();
 
 const app = express();
 const server = http.createServer(app);
