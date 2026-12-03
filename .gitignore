@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Environment & Secrets
+.env
+*.env
+!.env.example
+
+# Build outputs
+dist/
+
+# Local SQLite database & backups
+server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Customer uploaded files, cash receipts & print spools
+server/uploads/raw/*
+server/uploads/processed/*
+server/uploads/test_scratch/
+server/cash_receipts/*
+print-agent/agent_spool/
+print-agent/agent_cache/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

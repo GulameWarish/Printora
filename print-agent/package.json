@@ -1,12 +1,13 @@
 {
-  "name": "cyberprint-agent",
+  "name": "printora-agent",
   "version": "1.0.0",
-  "description": "Windows Print Agent for Cyber Café Automatic Printing",
-  "main": "dist/index.js",
+  "type": "module",
+  "description": "Windows Print Agent for Printora Automatic Printing",
+  "main": "src/index.js",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "dev": "node --watch src/index.js",
+    "build": "echo Pure JS agent - no build step required",
+    "start": "node src/index.js"
   },
   "dependencies": {
     "axios": "^1.7.9",

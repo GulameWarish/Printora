@@ -1,5 +1,5 @@
-# 🖨️ CyberPrint Auto-QR
-### Cyber Café QR Document Upload & Automatic Printing Management System
+# 🖨️ Printora Auto-QR
+### Smart QR Document Upload & Automatic Printing Management System
 
 A complete, production-grade, self-service printing management platform tailored specifically for Indian Cyber Cafés, Xerox centers, and college printing shops.
 
