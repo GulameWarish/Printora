@@ -47,7 +47,7 @@ export const OrderTracking = ({ orderId }) => {
     useEffect(() => {
         fetchOrder();
         // Connect to Socket.IO for real-time tracking
-        const socket = io();
+        const socket = io(window.__PRINTORA_API_URL__ || undefined);
         socket.emit('join:order', orderId);
         socket.on('order:status_changed', (data) => {
             console.log('[Tracking] Received real-time update:', data);

@@ -8,6 +8,7 @@ import os from 'os';
 import dotenv from 'dotenv';
 import rateLimit from 'express-rate-limit';
 import { initDatabase, db, backupDatabase } from './db/index.js';
+import { initNeonDatabase } from './db/neon.js';
 import { setSocketIOInstance } from './services/printQueue.js';
 import { startRetentionCron } from './services/fileRetention.js';
 import { assertAuthConfig } from './middleware/auth.js';
@@ -133,8 +134,13 @@ function getLocalNetworkIP() {
     return candidates.length > 0 ? candidates[0].address : 'localhost';
 }
 const PORT = process.env.PORT || 5000;
-// Initialize Database, backup & start retention scheduler
+// Initialize Database, Neon Cloud sync, backup & start retention scheduler
 initDatabase();
+if (process.env.DATABASE_URL) {
+    initNeonDatabase()
+        .then((res) => console.log('[Neon DB] Cloud PostgreSQL connected:', res.connected))
+        .catch((err) => console.warn('[Neon DB Warning]', err.message));
+}
 backupDatabase();
 startRetentionCron();
 // Graceful process shutdown handling

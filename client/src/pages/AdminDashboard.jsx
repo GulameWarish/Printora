@@ -57,7 +57,7 @@ export const AdminDashboard = ({ token }) => {
     };
     useEffect(() => {
         fetchDashboardData();
-        const socket = io();
+        const socket = io(window.__PRINTORA_API_URL__ || undefined);
         socket.emit('join:admin');
         socket.on('admin:order_updated', () => {
             playOrderChime();
