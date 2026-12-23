@@ -71,6 +71,22 @@ agentRouter.post('/jobs/:jobId/status', (req, res) => {
         SET status = ?, completed_at = ?, error_message = NULL
         WHERE id = ?
       `).run(status, now, jobId);
+
+            // Auto-delete customer uploaded & processed files immediately after printing completes
+            try {
+                const printedFiles = db.prepare('SELECT id, storage_path, processed_pdf_path FROM order_files WHERE order_id = ?').all(job.order_id);
+                for (const pf of printedFiles) {
+                    if (pf.storage_path && fs.existsSync(pf.storage_path)) {
+                        fs.unlinkSync(pf.storage_path);
+                    }
+                    if (pf.processed_pdf_path && pf.processed_pdf_path !== pf.storage_path && fs.existsSync(pf.processed_pdf_path)) {
+                        fs.unlinkSync(pf.processed_pdf_path);
+                    }
+                }
+                console.log(`[Auto-Delete] Purged ${printedFiles.length} file(s) for completed order ${job.order_id}`);
+            } catch (delErr) {
+                console.warn('[Auto-Delete Warning]', delErr.message);
+            }
         }
         else if (status === 'FAILED' || status === 'OFFLINE') {
             orderStatus = status === 'OFFLINE' ? 'PRINTER_OFFLINE' : 'FAILED';

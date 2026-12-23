@@ -8,7 +8,7 @@ export const translations = {
         step3_summary: '3. Price & Pay',
         step4_status: '4. Print Status',
         drag_drop_text: 'Tap here to upload PDF or Images from your phone',
-        drag_drop_sub: 'Supports PDF, JPG, PNG, WEBP (Single or Multiple files)',
+        drag_drop_sub: 'Supports PDF, Word (DOCX), JPG, PNG, SVG, HTML, TXT, DXF',
         camera_btn: 'Take Photo / Scan Document',
         auto_recommend: 'Auto Recommended Settings',
         remove_file: 'Remove',

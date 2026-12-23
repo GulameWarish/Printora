@@ -13,14 +13,6 @@ export async function spoolToWindowsPrinter(options) {
     }
     const normalizedPath = path.resolve(filePath).replace(/\\/g, '\\\\');
     console.log(`[Spooler] Spooling ${copies} cop(ies) to printer "${printerName}" for file: ${path.basename(filePath)}`);
-    // Create local spool archive directory for cyber café tracking & verification
-    const agentSpoolDir = path.resolve(process.cwd(), 'agent_spool');
-    if (!fs.existsSync(agentSpoolDir)) {
-        fs.mkdirSync(agentSpoolDir, { recursive: true });
-    }
-    const spoolRecordName = `spooled_${Date.now()}_${path.basename(filePath)}`;
-    const spoolRecordPath = path.join(agentSpoolDir, spoolRecordName);
-    fs.copyFileSync(filePath, spoolRecordPath);
     // If testing with virtual PDF or XPS, or virtual printer:
     const isVirtualPrinter = /print to pdf|xps|onenote|pdf/i.test(printerName);
     if (isVirtualPrinter) {

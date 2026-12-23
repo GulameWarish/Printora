@@ -191,9 +191,9 @@ export const CustomerUpload = ({ shopId = 'shop_cyberprint_main' }) => {
                 paperSizeGuess: uf.paperSizeGuess || 'A4',
                 copies: 1,
                 colorMode: 'BW',
-                paperSize: (['A4', 'A3', 'LETTER', 'LEGAL'].includes(uf.paperSizeGuess) ? uf.paperSizeGuess : 'A4'),
+                paperSize: 'A4',
                 sideMode: 'SINGLE',
-                orientationSetting: uf.orientation || 'PORTRAIT',
+                orientationSetting: 'PORTRAIT',
                 fitMode: 'FIT',
                 pageSelectionType: 'ALL',
                 selectedPages: 'all',
@@ -373,7 +373,7 @@ export const CustomerUpload = ({ shopId = 'shop_cyberprint_main' }) => {
               </div>
 
               {/* Hidden file inputs */}
-              <input ref={fileInputRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={handleFileUpload} className="hidden"/>
+              <input ref={fileInputRef} type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.svg,.html,.htm,.txt,.dxf,.dwg" onChange={handleFileUpload} className="hidden"/>
               <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden"/>
 
               {isUploading && (<div className="mt-4 space-y-2">
@@ -570,6 +570,26 @@ export const CustomerUpload = ({ shopId = 'shop_cyberprint_main' }) => {
                     <select value={file.sideMode} onChange={(e) => updateFileConfig(idx, { sideMode: e.target.value })} className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold">
                       <option value="SINGLE">{t.single_side}</option>
                       <option value="DOUBLE">{t.double_side}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Orientation:
+                    </label>
+                    <select value={file.orientationSetting} onChange={(e) => updateFileConfig(idx, { orientationSetting: e.target.value })} className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold">
+                      <option value="PORTRAIT">Portrait (Vertical)</option>
+                      <option value="LANDSCAPE">Landscape (Horizontal)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Page Sizing:
+                    </label>
+                    <select value={file.fitMode} onChange={(e) => updateFileConfig(idx, { fitMode: e.target.value })} className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold">
+                      <option value="FIT">Fit to Page (Recommended)</option>
+                      <option value="ACTUAL">Actual Size (100%)</option>
                     </select>
                   </div>
                 </div>

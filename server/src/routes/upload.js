@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { analyzePdfFile } from '../services/pdfAnalyzer.js';
+import { analyzePdfFile, convertAnyFileToPdf } from '../services/pdfAnalyzer.js';
 export const uploadRouter = Router();
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads', 'raw');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -20,13 +20,13 @@ const storage = multer.diskStorage({
     },
 });
 const fileFilter = (req, file, cb) => {
-    const allowed = ['.pdf', '.jpg', '.jpeg', '.png', '.webp'];
+    const allowed = ['.pdf', '.doc', '.docx', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.html', '.htm', '.txt', '.dxf', '.dwg'];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowed.includes(ext)) {
         cb(null, true);
     }
     else {
-        cb(new Error(`File type ${ext} not supported. Allowed formats: PDF, JPG, JPEG, PNG, WEBP`));
+        cb(new Error(`File type ${ext} not supported. Allowed: PDF, DOCX, JPG, PNG, SVG, HTML, TXT, DXF, DWG`));
     }
 };
 const upload = multer({
@@ -40,21 +40,30 @@ function isValidMagicBytes(filePath, ext) {
         const buffer = Buffer.alloc(12);
         fs.readSync(fd, buffer, 0, 12, 0);
         fs.closeSync(fd);
+        // Block Windows PE executables disguised as documents
+        if (buffer[0] === 0x4D && buffer[1] === 0x5A) {
+            return false;
+        }
         if (ext === '.pdf') {
-            // PDF must begin with %PDF (0x25 0x50 0x44 0x46)
             return buffer.slice(0, 4).toString() === '%PDF';
         }
         else if (ext === '.png') {
-            // PNG: 89 50 4E 47
             return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
         }
         else if (ext === '.jpg' || ext === '.jpeg') {
-            // JPEG: FF D8 FF
             return buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
         }
         else if (ext === '.webp') {
-            // WebP: RIFF at 0..3 and WEBP at 8..11
             return buffer.slice(0, 4).toString() === 'RIFF' && buffer.slice(8, 12).toString() === 'WEBP';
+        }
+        else if (ext === '.docx') {
+            return buffer[0] === 0x50 && buffer[1] === 0x4B; // PK zip header
+        }
+        else if (ext === '.doc') {
+            return buffer[0] === 0xD0 && buffer[1] === 0xCF && buffer[2] === 0x11 && buffer[3] === 0xE0;
+        }
+        else if (ext === '.dwg') {
+            return buffer.slice(0, 4).toString() === 'AC10';
         }
         return true;
     }
@@ -94,6 +103,30 @@ uploadRouter.post('/', upload.array('files', 15), async (req, res) => {
                     console.warn(`PDF analysis fallback for ${file.originalname}:`, pdfErr.message);
                     pageCount = 1;
                 }
+            }
+            else if (['.docx', '.svg', '.html', '.htm', '.txt', '.dxf'].includes(ext)) {
+                const previewPdf = `${file.path}.preview.pdf`;
+                try {
+                    await convertAnyFileToPdf(file.path, previewPdf, { paperSize: 'A4', orientation: 'PORTRAIT' });
+                    const analysis = await analyzePdfFile(previewPdf);
+                    pageCount = analysis.pageCount;
+                }
+                catch (convErr) {
+                    console.warn(`Conversion preview fallback for ${file.originalname}:`, convErr.message);
+                    pageCount = 1;
+                }
+                finally {
+                    if (fs.existsSync(previewPdf)) {
+                        try { fs.unlinkSync(previewPdf); } catch {}
+                    }
+                }
+            }
+            else if (ext === '.dwg') {
+                fs.unlinkSync(file.path);
+                res.status(400).json({
+                    error: `AutoCAD .dwg binary files cannot be printed directly without AutoCAD/LibreCAD on the shop PC. Please export "${file.originalname}" as PDF or DXF and upload again.`,
+                });
+                return;
             }
             analyzedFiles.push({
                 fileId: path.basename(file.filename, ext),

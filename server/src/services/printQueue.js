@@ -1,5 +1,5 @@
 import { db } from '../db/index.js';
-import { slicePdfFile, convertImageToPdf, generateThermalSlipPdf } from './pdfAnalyzer.js';
+import { slicePdfFile, convertAnyFileToPdf, applyPdfSizingAndOrientation, generateThermalSlipPdf } from './pdfAnalyzer.js';
 import path from 'path';
 import fs from 'fs';
 let ioInstance = null;
@@ -56,13 +56,7 @@ export async function triggerPaidPrintJob(orderId) {
             if (!fs.existsSync(processedDir)) {
                 fs.mkdirSync(processedDir, { recursive: true });
             }
-            if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
-                // Convert image to printable PDF
-                const targetPdf = path.join(processedDir, `img_${file.id}.pdf`);
-                await convertImageToPdf(file.storage_path, targetPdf, file.paper_size || 'A4');
-                finalPrintPath = targetPdf;
-            }
-            else if (ext === '.pdf') {
+            if (ext === '.pdf') {
                 // If custom page range selected, slice the exact pages!
                 const resolvedPages = JSON.parse(file.resolved_page_numbers || '[]');
                 if (resolvedPages.length > 0 && resolvedPages.length < file.page_count) {
@@ -70,6 +64,22 @@ export async function triggerPaidPrintJob(orderId) {
                     await slicePdfFile(file.storage_path, slicedPdf, resolvedPages);
                     finalPrintPath = slicedPdf;
                 }
+                // Apply explicit sizing/orientation if requested (e.g., LANDSCAPE or A3/LETTER/LEGAL)
+                if ((file.paper_size && file.paper_size !== 'A4') || file.orientation === 'LANDSCAPE') {
+                    const sizedPdf = path.join(processedDir, `sized_${file.id}.pdf`);
+                    await applyPdfSizingAndOrientation(finalPrintPath, sizedPdf, file.paper_size || 'A4', file.orientation || 'PORTRAIT', file.fit_mode || 'FIT');
+                    finalPrintPath = sizedPdf;
+                }
+            }
+            else {
+                // Convert Image / DOCX / SVG / HTML / TXT / DXF to printable PDF with exact size & orientation
+                const targetPdf = path.join(processedDir, `conv_${file.id}.pdf`);
+                await convertAnyFileToPdf(file.storage_path, targetPdf, {
+                    paperSize: file.paper_size || 'A4',
+                    orientation: file.orientation || 'PORTRAIT',
+                    fitMode: file.fit_mode || 'FIT',
+                });
+                finalPrintPath = targetPdf;
             }
             // Update file record with processed path (100% original content, zero stamp/extra page)
             db.prepare('UPDATE order_files SET processed_pdf_path = ? WHERE id = ?').run(finalPrintPath, file.id);
