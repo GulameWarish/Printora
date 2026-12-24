@@ -1,6 +1,6 @@
-import { db } from '../db/index.js';
-export function getCurrentPriceSettings() {
-    const row = db.prepare('SELECT * FROM price_settings LIMIT 1').get();
+import { queryOne } from '../db/query.js';
+export async function getCurrentPriceSettings() {
+    const row = await queryOne('SELECT * FROM price_settings LIMIT 1');
     if (!row) {
         return {
             a4_bw_price: 2.0,
@@ -30,8 +30,8 @@ export function getCurrentPriceSettings() {
         minimum_order_amount: Number(row.minimum_order_amount),
     };
 }
-export function calculateOrderPrice(files, customSettings) {
-    const settings = customSettings || getCurrentPriceSettings();
+export async function calculateOrderPrice(files, customSettings) {
+    const settings = customSettings || await getCurrentPriceSettings();
     const fileBreakdowns = [];
     let subtotal = 0;
     let totalSheets = 0;

@@ -1,9 +1,9 @@
 import fs from 'fs';
 import cron from 'node-cron';
-import { db } from '../db/index.js';
-export function runFileCleanup() {
+import { queryOne, queryAll, execute } from '../db/query.js';
+export async function runFileCleanup() {
     try {
-        const settings = db.prepare('SELECT file_retention_hours, auto_delete_on_complete FROM price_settings LIMIT 1').get();
+        const settings = await queryOne('SELECT file_retention_hours, auto_delete_on_complete FROM price_settings LIMIT 1');
         const retentionHours = settings?.file_retention_hours ?? 24;
         const autoDeleteOnComplete = settings?.auto_delete_on_complete ?? 0;
         const cutoffTime = new Date(Date.now() - retentionHours * 60 * 60 * 1000).toISOString();
@@ -16,7 +16,7 @@ export function runFileCleanup() {
         if (autoDeleteOnComplete === 1) {
             query += ` OR (o.status = 'COMPLETED')`;
         }
-        const filesToClean = db.prepare(query).all(cutoffTime);
+        const filesToClean = await queryAll(query, [cutoffTime]);
         let deletedFiles = 0;
         const cleanedOrders = new Set();
         for (const record of filesToClean) {
@@ -42,10 +42,10 @@ export function runFileCleanup() {
         }
         if (deletedFiles > 0) {
             console.log(`[Retention Cleaner] Deleted ${deletedFiles} expired customer files across ${cleanedOrders.size} orders.`);
-            db.prepare(`
+            await execute(`
         INSERT INTO audit_logs (id, action, details, order_id, ip_address, user_id, created_at)
         VALUES (?, 'FILE_RETENTION_CLEANUP', ?, NULL, '127.0.0.1', 'SYSTEM', ?)
-      `).run('log_' + Date.now(), `Cleaned ${deletedFiles} files older than ${retentionHours} hours.`, new Date().toISOString());
+      `, ['log_' + Date.now(), `Cleaned ${deletedFiles} files older than ${retentionHours} hours.`, new Date().toISOString()]);
         }
         return { deletedFiles, ordersCleaned: cleanedOrders.size };
     }

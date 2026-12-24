@@ -7,8 +7,9 @@ import fs from 'fs';
 import os from 'os';
 import dotenv from 'dotenv';
 import rateLimit from 'express-rate-limit';
-import { initDatabase, db, backupDatabase } from './db/index.js';
+import { initDatabase, backupDatabase } from './db/index.js';
 import { initNeonDatabase } from './db/neon.js';
+import { queryOne } from './db/query.js';
 import { setSocketIOInstance } from './services/printQueue.js';
 import { startRetentionCron } from './services/fileRetention.js';
 import { assertAuthConfig } from './middleware/auth.js';
@@ -93,15 +94,20 @@ io.on('connection', (socket) => {
         socket.join('admin_room');
     });
     // Windows Print Agent joins print_agents room
-    socket.on('join:agent', (data) => {
-        const shop = db.prepare('SELECT api_key FROM shops LIMIT 1').get();
-        if (shop && data?.apiKey === shop.api_key) {
-            socket.join('print_agents');
-            socket.emit('agent:authenticated', { success: true });
-            console.log(`[WebSocket] Windows Print Agent authenticated and joined print_agents room`);
-        }
-        else {
-            socket.emit('agent:authenticated', { success: false, message: 'Invalid API Key' });
+    socket.on('join:agent', async (data) => {
+        try {
+            const shop = await queryOne('SELECT api_key FROM shops LIMIT 1');
+            if (shop && data?.apiKey === shop.api_key) {
+                socket.join('print_agents');
+                socket.emit('agent:authenticated', { success: true });
+                console.log(`[WebSocket] Windows Print Agent authenticated and joined print_agents room`);
+            }
+            else {
+                socket.emit('agent:authenticated', { success: false, message: 'Invalid API Key' });
+            }
+        } catch (err) {
+            console.error('[WebSocket join:agent Error]', err);
+            socket.emit('agent:authenticated', { success: false, message: 'Authentication error' });
         }
     });
     socket.on('disconnect', () => {

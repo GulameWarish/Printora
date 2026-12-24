@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: printora-backend
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_USERNAME
+        value: gulame warish
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SHOP_NAME
+        value: Print Wala Bhai MCA
+      - key: SHOP_UPI_ID
+        value: 9525532562@ybl
+      - key: CLIENT_URL
+        value: https://printora-56m.pages.dev

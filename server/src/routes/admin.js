@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../db/index.js';
+import { queryOne, queryAll, execute } from '../db/query.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { triggerPaidPrintJob, broadcastOrderStatus, triggerThermalSlipOnly } from '../services/printQueue.js';
 export const adminRouter = Router();
@@ -27,7 +27,7 @@ const receiptUpload = multer({
 // All admin routes require admin authentication
 adminRouter.use(requireAdmin);
 // List orders with filters
-adminRouter.get('/orders', (req, res) => {
+adminRouter.get('/orders', async (req, res) => {
     try {
         const { status, paymentMethod, search, limit = '100', offset = '0' } = req.query;
         let query = `
@@ -52,11 +52,11 @@ adminRouter.get('/orders', (req, res) => {
         }
         query += ` ORDER BY o.created_at DESC LIMIT ? OFFSET ?`;
         params.push(parseInt(limit, 10), parseInt(offset, 10));
-        const orders = db.prepare(query).all(...params);
-        const totalCount = db.prepare('SELECT COUNT(*) as count FROM orders').get();
+        const orders = await queryAll(query, params);
+        const totalCount = await queryOne('SELECT COUNT(*) as count FROM orders');
         res.json({
             orders,
-            totalCount: totalCount.count,
+            totalCount: Number(totalCount?.count || 0),
         });
     }
     catch (err) {
@@ -68,7 +68,7 @@ adminRouter.post('/orders/:orderId/confirm-cash', receiptUpload.single('receiptP
     try {
         const { orderId } = req.params;
         const { receivedAmount = '0', notes = '' } = req.body;
-        const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+        const order = await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]);
         if (!order) {
             res.status(404).json({ error: 'Order not found' });
             return;
@@ -85,24 +85,24 @@ adminRouter.post('/orders/:orderId/confirm-cash', receiptUpload.single('receiptP
         const username = req.user?.username || 'admin';
         // Insert Cash Payment record
         const cashPaymentId = 'cash_' + Date.now();
-        db.prepare(`
+        await execute(`
       INSERT INTO cash_payments (
         id, order_id, expected_amount, received_amount, change_returned,
         photo_path, ocr_notes, confirmed_by_user_id, confirmed_by_name, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(cashPaymentId, orderId, expected, received, change, photoPath, notes, req.user?.id || 'admin', username, now);
+    `, [cashPaymentId, orderId, expected, received, change, photoPath, notes, req.user?.id || 'admin', username, now]);
         // Update order status to PAID
-        db.prepare(`
+        await execute(`
       UPDATE orders
       SET payment_status = 'PAID', status = 'PAID', payment_confirmed_at = ?,
           payment_confirmed_by = ?, payment_ref = ?, updated_at = ?
       WHERE id = ?
-    `).run(now, `OPERATOR:${username}`, cashPaymentId, now, orderId);
+    `, [now, `OPERATOR:${username}`, cashPaymentId, now, orderId]);
         // Audit log
-        db.prepare(`
+        await execute(`
       INSERT INTO audit_logs (id, action, details, order_id, ip_address, user_id, created_at)
       VALUES (?, 'CASH_PAYMENT_CONFIRMED', ?, ?, '127.0.0.1', ?, ?)
-    `).run('log_' + Date.now(), `Operator ${username} confirmed ₹${received} cash (change: ₹${change}) for order ${orderId}`, orderId, username, now);
+    `, ['log_' + Date.now(), `Operator ${username} confirmed ₹${received} cash (change: ₹${change}) for order ${orderId}`, orderId, username, now]);
         // CRUCIAL: Release print job to printer!
         const printResult = await triggerPaidPrintJob(orderId);
         res.json({
@@ -126,7 +126,7 @@ adminRouter.post('/orders/:orderId/confirm-upi', async (req, res) => {
     try {
         const { orderId } = req.params;
         const { utr = '' } = req.body;
-        const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+        const order = await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]);
         if (!order) {
             res.status(404).json({ error: 'Order not found' });
             return;
@@ -138,16 +138,16 @@ adminRouter.post('/orders/:orderId/confirm-upi', async (req, res) => {
         const now = new Date().toISOString();
         const username = req.user?.username || 'admin';
         const ref = utr ? String(utr).trim() : (order.payment_ref || `UPI_${Date.now()}`);
-        db.prepare(`
+        await execute(`
       UPDATE orders
       SET payment_method = 'UPI', payment_status = 'PAID', status = 'PAID',
           payment_confirmed_at = ?, payment_confirmed_by = ?, payment_ref = ?, updated_at = ?
       WHERE id = ?
-    `).run(now, `OPERATOR:${username}`, ref, now, orderId);
-        db.prepare(`
+    `, [now, `OPERATOR:${username}`, ref, now, orderId]);
+        await execute(`
       INSERT INTO audit_logs (id, action, details, order_id, ip_address, user_id, created_at)
       VALUES (?, 'UPI_PAYMENT_CONFIRMED', ?, ?, '127.0.0.1', ?, ?)
-    `).run('log_' + Date.now(), `Operator ${username} verified UPI payment ₹${order.total_amount} (Ref: ${ref}) for order ${orderId}`, orderId, username, now);
+    `, ['log_' + Date.now(), `Operator ${username} verified UPI payment ₹${order.total_amount} (Ref: ${ref}) for order ${orderId}`, orderId, username, now]);
         const printResult = await triggerPaidPrintJob(orderId);
         res.json({
             success: true,
@@ -163,11 +163,11 @@ adminRouter.post('/orders/:orderId/confirm-upi', async (req, res) => {
     }
 });
 // Mark Order as Collected by Customer/Friend (with optional 4-digit PIN verification)
-adminRouter.post('/orders/:orderId/mark-collected', (req, res) => {
+adminRouter.post('/orders/:orderId/mark-collected', async (req, res) => {
     try {
         const { orderId } = req.params;
         const { pin } = req.body;
-        const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+        const order = await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]);
         if (!order) {
             res.status(404).json({ error: 'Order not found' });
             return;
@@ -177,7 +177,7 @@ adminRouter.post('/orders/:orderId/mark-collected', (req, res) => {
             return;
         }
         const now = new Date().toISOString();
-        db.prepare("UPDATE orders SET status = 'COLLECTED', collected_at = ?, updated_at = ? WHERE id = ?").run(now, now, orderId);
+        await execute("UPDATE orders SET status = 'COLLECTED', collected_at = ?, updated_at = ? WHERE id = ?", [now, now, orderId]);
         broadcastOrderStatus(orderId, 'COLLECTED', {
             collectedAt: now,
             message: 'Documents collected from counter!',
@@ -189,15 +189,15 @@ adminRouter.post('/orders/:orderId/mark-collected', (req, res) => {
     }
 });
 // Mark Refund Completed (within 2-minute refund guarantee)
-adminRouter.post('/orders/:orderId/mark-refunded', (req, res) => {
+adminRouter.post('/orders/:orderId/mark-refunded', async (req, res) => {
     try {
         const { orderId } = req.params;
         const now = new Date().toISOString();
-        db.prepare(`
+        await execute(`
           UPDATE orders
           SET payment_status = 'REFUNDED', status = 'CANCELLED', refunded_at = ?, updated_at = ?
           WHERE id = ?
-        `).run(now, now, orderId);
+        `, [now, now, orderId]);
         broadcastOrderStatus(orderId, 'CANCELLED', {
             paymentStatus: 'REFUNDED',
             refundedAt: now,
@@ -210,11 +210,11 @@ adminRouter.post('/orders/:orderId/mark-refunded', (req, res) => {
 });
 
 // Cancel Order
-adminRouter.post('/orders/:orderId/cancel', (req, res) => {
+adminRouter.post('/orders/:orderId/cancel', async (req, res) => {
     try {
         const { orderId } = req.params;
         const now = new Date().toISOString();
-        db.prepare("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(now, orderId);
+        await execute("UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?", [now, orderId]);
         broadcastOrderStatus(orderId, 'CANCELLED', { message: 'Order was cancelled by cyber café admin.' });
         res.json({ success: true, message: 'Order cancelled' });
     }
@@ -226,7 +226,7 @@ adminRouter.post('/orders/:orderId/cancel', (req, res) => {
 adminRouter.post('/orders/:orderId/reprint', async (req, res) => {
     try {
         const { orderId } = req.params;
-        const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+        const order = await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]);
         if (!order) {
             res.status(404).json({ error: 'Order not found' });
             return;
@@ -236,7 +236,7 @@ adminRouter.post('/orders/:orderId/reprint', async (req, res) => {
             return;
         }
         // Remove any previous print job record to allow fresh dispatch
-        db.prepare('DELETE FROM print_jobs WHERE order_id = ?').run(orderId);
+        await execute('DELETE FROM print_jobs WHERE order_id = ?', [orderId]);
         const printResult = await triggerPaidPrintJob(orderId);
         res.json({ success: true, message: 'Print job re-queued', printJob: printResult });
     }
@@ -260,10 +260,10 @@ adminRouter.post('/orders/:orderId/print-slip', async (req, res) => {
     }
 });
 // Configure Thermal Token Slip Printer
-adminRouter.post('/settings/thermal-printer', (req, res) => {
+adminRouter.post('/settings/thermal-printer', async (req, res) => {
     try {
         const { thermalPrinterName, enableThermalSlip } = req.body;
-        db.prepare('UPDATE shops SET thermal_printer_name = ?, enable_thermal_slip = ?').run(thermalPrinterName || null, enableThermalSlip ? 1 : 0);
+        await execute('UPDATE shops SET thermal_printer_name = ?, enable_thermal_slip = ?', [thermalPrinterName || null, enableThermalSlip ? 1 : 0]);
         res.json({
             success: true,
             thermalPrinterName: thermalPrinterName || null,
@@ -278,10 +278,10 @@ adminRouter.post('/settings/thermal-printer', (req, res) => {
     }
 });
 // Get Settings & Shop Info
-adminRouter.get('/settings', (req, res) => {
+adminRouter.get('/settings', async (req, res) => {
     try {
-        const pricing = db.prepare('SELECT * FROM price_settings LIMIT 1').get();
-        const shop = db.prepare('SELECT * FROM shops LIMIT 1').get();
+        const pricing = await queryOne('SELECT * FROM price_settings LIMIT 1');
+        const shop = await queryOne('SELECT * FROM shops LIMIT 1');
         res.json({ pricing, shop });
     }
     catch (err) {
@@ -289,11 +289,11 @@ adminRouter.get('/settings', (req, res) => {
     }
 });
 // Update Pricing Settings
-adminRouter.put('/settings/pricing', (req, res) => {
+adminRouter.put('/settings/pricing', async (req, res) => {
     try {
         const { a4_bw_price, a4_color_price, a3_bw_price, a3_color_price, letter_bw_price, letter_color_price, legal_bw_price, legal_color_price, duplex_price_per_side, service_charge, minimum_order_amount, file_retention_hours, auto_delete_on_complete, } = req.body;
         const now = new Date().toISOString();
-        db.prepare(`
+        await execute(`
       UPDATE price_settings
       SET a4_bw_price = ?,
           a4_color_price = ?,
@@ -309,7 +309,7 @@ adminRouter.put('/settings/pricing', (req, res) => {
           file_retention_hours = ?,
           auto_delete_on_complete = ?,
           updated_at = ?
-    `).run(Number(a4_bw_price), Number(a4_color_price), Number(a3_bw_price), Number(a3_color_price), Number(letter_bw_price), Number(letter_color_price), Number(legal_bw_price), Number(legal_color_price), Number(duplex_price_per_side), Number(service_charge), Number(minimum_order_amount), Number(file_retention_hours), auto_delete_on_complete ? 1 : 0, now);
+    `, [Number(a4_bw_price), Number(a4_color_price), Number(a3_bw_price), Number(a3_color_price), Number(letter_bw_price), Number(letter_color_price), Number(legal_bw_price), Number(legal_color_price), Number(duplex_price_per_side), Number(service_charge), Number(minimum_order_amount), Number(file_retention_hours), auto_delete_on_complete ? 1 : 0, now]);
         res.json({ success: true, message: 'Pricing settings updated successfully' });
     }
     catch (err) {
@@ -317,13 +317,13 @@ adminRouter.put('/settings/pricing', (req, res) => {
     }
 });
 // Update Shop Info
-adminRouter.put('/settings/shop', (req, res) => {
+adminRouter.put('/settings/shop', async (req, res) => {
     try {
         const { name, tagline, address, phone, upi_id, upi_name } = req.body;
-        db.prepare(`
+        await execute(`
       UPDATE shops
       SET name = ?, tagline = ?, address = ?, phone = ?, upi_id = ?, upi_name = ?
-    `).run(name, tagline, address, phone, upi_id, upi_name);
+    `, [name, tagline, address, phone, upi_id, upi_name]);
         res.json({ success: true, message: 'Shop details updated successfully' });
     }
     catch (err) {
@@ -331,21 +331,24 @@ adminRouter.put('/settings/shop', (req, res) => {
     }
 });
 // Reports & Analytics
-adminRouter.get('/reports', (req, res) => {
+adminRouter.get('/reports', async (req, res) => {
     try {
         const { period = 'today', startDate, endDate } = req.query;
-        let timeFilter = "date(created_at, 'localtime') = date('now', 'localtime')";
+        const now = new Date();
+        let startIso = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+        let endIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString();
         if (period === 'week') {
-            timeFilter = "created_at >= datetime('now', '-7 days')";
+            startIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
         }
         else if (period === 'month') {
-            timeFilter = "created_at >= datetime('now', '-30 days')";
+            startIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
         }
         else if (period === 'custom' && startDate && endDate) {
-            timeFilter = `created_at BETWEEN '${startDate} 00:00:00' AND '${endDate} 23:59:59'`;
+            startIso = `${startDate}T00:00:00.000Z`;
+            endIso = `${endDate}T23:59:59.999Z`;
         }
         // Totals
-        const stats = db.prepare(`
+        const rawStats = await queryOne(`
       SELECT
         COUNT(*) as total_orders,
         COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN total_amount ELSE 0 END), 0) as total_sales,
@@ -357,19 +360,35 @@ adminRouter.get('/reports', (req, res) => {
         COUNT(CASE WHEN status = 'FAILED' THEN 1 END) as failed_orders,
         COUNT(CASE WHEN status = 'CANCELLED' THEN 1 END) as cancelled_orders
       FROM orders
-      WHERE ${timeFilter}
-    `).get();
+      WHERE created_at >= ? AND created_at <= ?
+    `, [startIso, endIso]);
+        const stats = rawStats ? {
+            total_orders: Number(rawStats.total_orders || 0),
+            total_sales: Number(rawStats.total_sales || 0),
+            cash_sales: Number(rawStats.cash_sales || 0),
+            online_sales: Number(rawStats.online_sales || 0),
+            total_pages_printed: Number(rawStats.total_pages_printed || 0),
+            total_sheets_printed: Number(rawStats.total_sheets_printed || 0),
+            completed_orders: Number(rawStats.completed_orders || 0),
+            failed_orders: Number(rawStats.failed_orders || 0),
+            cancelled_orders: Number(rawStats.cancelled_orders || 0),
+        } : {};
         // Daily breakdown for charts
-        const dailyBreakdown = db.prepare(`
+        const rawBreakdown = await queryAll(`
       SELECT
-        date(created_at, 'localtime') as day,
+        SUBSTRING(created_at, 1, 10) as day,
         COUNT(*) as orders_count,
         COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN total_amount ELSE 0 END), 0) as daily_revenue
       FROM orders
-      WHERE ${timeFilter}
-      GROUP BY date(created_at, 'localtime')
+      WHERE created_at >= ? AND created_at <= ?
+      GROUP BY SUBSTRING(created_at, 1, 10)
       ORDER BY day ASC
-    `).all();
+    `, [startIso, endIso]);
+        const dailyBreakdown = rawBreakdown.map(row => ({
+            day: row.day,
+            orders_count: Number(row.orders_count || 0),
+            daily_revenue: Number(row.daily_revenue || 0),
+        }));
         res.json({
             period,
             stats,
@@ -381,14 +400,14 @@ adminRouter.get('/reports', (req, res) => {
     }
 });
 // CSV Export
-adminRouter.get('/reports/csv', (req, res) => {
+adminRouter.get('/reports/csv', async (req, res) => {
     try {
-        const orders = db.prepare(`
+        const orders = await queryAll(`
       SELECT id, customer_name, customer_phone, status, payment_method,
              payment_status, total_pages, total_sheets, total_amount, created_at
       FROM orders
       ORDER BY created_at DESC
-    `).all();
+    `);
         let csv = 'Order ID,Customer Name,Phone,Status,Payment Method,Payment Status,Pages,Sheets,Amount (INR),Date\n';
         for (const o of orders) {
             csv += `"${o.id}","${o.customer_name || ''}","${o.customer_phone || ''}","${o.status}","${o.payment_method}","${o.payment_status}",${o.total_pages},${o.total_sheets},${o.total_amount},"${o.created_at}"\n`;

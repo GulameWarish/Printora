@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db } from '../db/index.js';
+import { queryOne, queryAll, withTransaction } from '../db/query.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { broadcastAgentJob } from '../services/printQueue.js';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
@@ -10,9 +10,9 @@ export const printersRouter = Router();
 /**
  * Checks whether the default printer is ONLINE and NOT busy with another customer's job.
  */
-export function getPrinterReadiness() {
-    const defaultPrinter = db.prepare('SELECT * FROM printers WHERE is_default = 1 LIMIT 1').get()
-        || db.prepare('SELECT * FROM printers LIMIT 1').get();
+export async function getPrinterReadiness() {
+    const defaultPrinter = (await queryOne('SELECT * FROM printers WHERE is_default = 1 LIMIT 1'))
+        || (await queryOne('SELECT * FROM printers LIMIT 1'));
 
     if (!defaultPrinter || defaultPrinter.status !== 'ONLINE') {
         return {
@@ -35,9 +35,9 @@ export function getPrinterReadiness() {
         };
     }
 
-    const activeJob = db.prepare(
+    const activeJob = await queryOne(
         "SELECT id FROM print_jobs WHERE status IN ('QUEUED', 'DOWNLOADING', 'PREPARING', 'PRINTING') LIMIT 1"
-    ).get();
+    );
 
     if (activeJob) {
         return {
@@ -57,17 +57,17 @@ export function getPrinterReadiness() {
 }
 
 // Live printer readiness check for Customer screen before payment
-printersRouter.get('/live-status', (req, res) => {
+printersRouter.get('/live-status', async (req, res) => {
     try {
-        res.json(getPrinterReadiness());
+        res.json(await getPrinterReadiness());
     } catch (err) {
         res.status(500).json({ ready: false, state: 'OFFLINE', message: 'Unable to check printer status' });
     }
 });
 // Get all detected & configured printers
-printersRouter.get('/', (req, res) => {
+printersRouter.get('/', async (req, res) => {
     try {
-        const printers = db.prepare('SELECT * FROM printers ORDER BY is_default DESC, name ASC').all();
+        const printers = await queryAll('SELECT * FROM printers ORDER BY is_default DESC, name ASC');
         res.json({
             printers: printers.map(p => ({
                 ...p,
@@ -82,14 +82,13 @@ printersRouter.get('/', (req, res) => {
     }
 });
 // Set default printer
-printersRouter.post('/:printerId/set-default', requireAdmin, (req, res) => {
+printersRouter.post('/:printerId/set-default', requireAdmin, async (req, res) => {
     try {
         const { printerId } = req.params;
-        const setTransaction = db.transaction(() => {
-            db.prepare('UPDATE printers SET is_default = 0').run();
-            db.prepare('UPDATE printers SET is_default = 1 WHERE id = ?').run(printerId);
+        await withTransaction(async (tx) => {
+            await tx.execute('UPDATE printers SET is_default = 0');
+            await tx.execute('UPDATE printers SET is_default = 1 WHERE id = ?', [printerId]);
         });
-        setTransaction();
         res.json({ success: true, message: 'Default printer updated' });
     }
     catch (err) {

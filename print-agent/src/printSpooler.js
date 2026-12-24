@@ -16,14 +16,22 @@ export async function spoolToWindowsPrinter(options) {
     // If testing with virtual PDF or XPS, or virtual printer:
     const isVirtualPrinter = /print to pdf|xps|onenote|pdf/i.test(printerName);
     if (isVirtualPrinter) {
-        // Virtual printer simulation: simulate physical printer delay (1.5s per copy)
-        console.log(`[Spooler] Target is Virtual Printer (${printerName}). Simulating hardware spool...`);
-        await new Promise((resolve) => setTimeout(resolve, 1500 * copies));
+        // Save actual output PDF for Microsoft Print to PDF virtual testing
+        const printedDir = path.resolve(process.cwd(), 'printed_pdfs');
+        if (!fs.existsSync(printedDir)) {
+            fs.mkdirSync(printedDir, { recursive: true });
+        }
+        const outFileName = `printed_${Date.now()}_${path.basename(filePath)}`;
+        const outFilePath = path.join(printedDir, outFileName);
+        fs.copyFileSync(filePath, outFilePath);
+        console.log(`[Spooler] Virtual Printer (${printerName}) saved PDF to: ${outFilePath}`);
+        await new Promise((resolve) => setTimeout(resolve, 1000 * copies));
         return {
             success: true,
-            message: `Document successfully processed and spooled to ${printerName}`,
+            message: `Saved PDF to ${outFilePath}`,
             printerUsed: printerName,
             spooledPages: copies,
+            savedFilePath: outFilePath,
         };
     }
     // Native Windows Physical Print via SumatraPDF (or PowerShell fallback):
